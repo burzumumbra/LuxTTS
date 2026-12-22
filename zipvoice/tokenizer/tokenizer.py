@@ -17,6 +17,7 @@
 # limitations under the License.
 
 import logging
+import os
 import re
 from abc import ABC, abstractmethod
 from functools import reduce
@@ -321,7 +322,7 @@ class EmiliaTokenizer(Tokenizer):
     def tokenize_EN(self, text: str) -> List[str]:
         try:
             text = self.english_normalizer.normalize(text)
-            tokens = phonemize_espeak(text, "en-us")
+            tokens = phonemize_espeak(text, os.environ.get("LUX_LANG", "en-us"))
             tokens = reduce(lambda x, y: x + y, tokens)
             return tokens
         except Exception as ex:

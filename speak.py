@@ -5,6 +5,8 @@ from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
 
+LANGS = {"en": "en-us", "es": "es-419"}  # espeak phonemizer codes
+
 import soundfile as sf
 from zipvoice.luxvoice import LuxTTS
 
@@ -13,7 +15,9 @@ VOICES = ROOT / "Voices"
 AUDIO_EXT = {".wav", ".ogg", ".mp3", ".flac", ".m4a", ".opus"}
 
 p = argparse.ArgumentParser(description="Text to speech with a cloned voice (LuxTTS)")
+p.add_argument("--lang", default="en", choices=LANGS, help="text language / phonemizer: en or es")
 p.add_argument("--voice", help="folder name inside Voices (e.g. Ron, Bri)")
+p.add_argument("--clip", type=int, default=1, help="which clip in the voice folder, 1 = largest, 2 = next largest...")
 p.add_argument("--ref", help="specific reference audio file (overrides --voice)")
 p.add_argument("--text", required=True, help="text to speak")
 p.add_argument("--out", help="output file name (default: timestamp .wav), saved in voices-generated/<voice>/")
@@ -21,6 +25,9 @@ p.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
 p.add_argument("--steps", type=int, default=4)
 p.add_argument("--ref-seconds", type=float, default=10, help="seconds of the reference to use")
 args = p.parse_args()
+
+# must be set before the tokenizer reads it
+os.environ["LUX_LANG"] = LANGS[args.lang]
 
 if args.ref:
     ref = Path(args.ref)
@@ -30,15 +37,18 @@ elif args.voice:
     clips = [f for f in folder.glob("*") if f.suffix.lower() in AUDIO_EXT]
     if not clips:
         raise SystemExit(f"No audio files found in {folder}")
-    # use the largest file (longest clip) as the reference
-    ref = max(clips, key=lambda f: f.stat().st_size)
+    # clips sorted by size (longest first); --clip picks which one
+    clips.sort(key=lambda f: f.stat().st_size, reverse=True)
+    if not 1 <= args.clip <= len(clips):
+        raise SystemExit(f"--clip must be between 1 and {len(clips)} for {args.voice}")
+    ref = clips[args.clip - 1]
     name = args.voice
 else:
     raise SystemExit("Pass --voice <folder> or --ref <file>")
 
-out_dir = ROOT / "voices-generated" / name
+out_dir = ROOT / "voices-generated" / name / args.lang
 out_dir.mkdir(parents=True, exist_ok=True)
-out = out_dir / (args.out or f"{datetime.now():%Y%m%d_%H%M%S}.wav")
+out = out_dir / (args.out or f"{datetime.now():%Y%m%d_%H%M%S}_clip{args.clip}.wav")
 print(f"Reference: {ref}")
 
 tts = LuxTTS("YatharthS/LuxTTS", device=args.device)
