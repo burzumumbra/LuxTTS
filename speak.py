@@ -4,6 +4,7 @@ from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")  # macOS: use CPU for ops MPS lacks
 
 FORMATS = {  # name -> (extension, soundfile arguments)
     "ogg": ("ogg", dict(format="OGG", subtype="OPUS")),  # WhatsApp-compatible
@@ -14,6 +15,18 @@ LANGS = {"en": "en-us", "es": "es-419"}  # espeak phonemizer codes
 
 import soundfile as sf
 from zipvoice.luxvoice import LuxTTS
+
+def pick_device(requested="auto"):
+    """auto -> cuda (NVIDIA) > mps (Apple Silicon) > cpu."""
+    import torch
+
+    if requested != "auto":
+        return requested
+    if torch.cuda.is_available():
+        return "cuda"
+    if torch.backends.mps.is_available():
+        return "mps"
+    return "cpu"
 
 ROOT = Path(__file__).parent
 VOICES = ROOT / "Voices"
@@ -27,7 +40,7 @@ p.add_argument("--clip", type=int, default=1, help="which clip in the voice fold
 p.add_argument("--ref", help="specific reference audio file (overrides --voice)")
 p.add_argument("--text", required=True, help="text to speak")
 p.add_argument("--out", help="output file name (default: timestamp), saved in voices-generated/<voice>/")
-p.add_argument("--device", default="cuda", choices=["cuda", "cpu"])
+p.add_argument("--device", default="auto", choices=["auto", "cuda", "mps", "cpu"], help="auto picks cuda, then mps (Mac), then cpu")
 p.add_argument("--steps", type=int, default=4)
 p.add_argument("--long-ref", action="store_true", help="experimental: allow --ref-seconds above 30 (Whisper long-form)")
 p.add_argument("--ref-seconds", type=float, default=10, help="seconds of the reference to use (max 30 unless --long-ref)")
@@ -65,7 +78,9 @@ out_dir.mkdir(parents=True, exist_ok=True)
 out = out_dir / (args.out or f"{datetime.now():%Y%m%d_%H%M%S}_clip{args.clip}.{FORMATS[args.format][0]}")
 print(f"Reference: {ref}")
 
-tts = LuxTTS("YatharthS/LuxTTS", device=args.device)
+device = pick_device(args.device)
+print(f"Device: {device}")
+tts = LuxTTS("YatharthS/LuxTTS", device=device)
 prompt = tts.encode_prompt(str(ref), duration=args.ref_seconds, rms=0.01)
 wav = tts.generate_speech(args.text, prompt, num_steps=args.steps)
 sf.write(out, wav.numpy().squeeze(), 48000, **FORMATS[args.format][1])

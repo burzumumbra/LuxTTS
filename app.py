@@ -10,6 +10,7 @@ from datetime import datetime
 from pathlib import Path
 
 os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS", "1")
+os.environ.setdefault("PYTORCH_ENABLE_MPS_FALLBACK", "1")  # macOS: use CPU for ops MPS lacks
 
 import gradio as gr
 import soundfile as sf
@@ -43,7 +44,11 @@ MAX_LONG_REF_SECONDS = 120  # experimental long-form limit
 
 NEW_VOICE = "➕ New voice"
 
-DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
+DEVICE = (
+    "cuda" if torch.cuda.is_available()
+    else "mps" if torch.backends.mps.is_available()
+    else "cpu"
+)
 _model = None
 _lock = threading.Lock()
 _prompt_cache = {}
